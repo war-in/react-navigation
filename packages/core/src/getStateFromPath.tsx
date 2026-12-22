@@ -446,13 +446,17 @@ const matchAgainstConfigs = (
 
   // Go through all configs, and see if the next path segment matches our regex
   for (const config of configs) {
-    if (!config.regex) {
+    if (!config.parts.length) {
       continue;
     }
 
     if (!canMatchStaticSegments(config.parts, decodedSegments)) {
       continue;
     }
+
+    // Creating the regex for every config upfront is slow, especially on Hermes which compiles it on creation
+    // Most configs never get here for a given path, so we only create the regex when it's needed
+    config.regex ??= createPathRegex(config.parts);
 
     const match = remainingPath.match(config.regex);
 
@@ -687,6 +691,27 @@ const createNormalizedConfigs = (
   return configs;
 };
 
+const createPathRegex = (parts: PatternPart[]) =>
+  new RegExp(
+    `^(${parts
+      .map((it, i) => {
+        if (it.param) {
+          const reg = it.regex
+            ? `(?=[^/]+(?<rest_${i}>\\/[\\s\\S]*)$)(?:${it.regex})(?=\\k<rest_${i}>$)|(?=[^/]*%[0-9A-F]{2})[^/]+`
+            : '[^/]+';
+
+          return `(((?<param_${i}>${reg})\\/)${it.optional ? '?' : ''})`;
+        }
+
+        if (it.segment === '*') {
+          return `.*\\/`;
+        }
+
+        return `${getStaticSegmentPattern(it.segment)}\\/`;
+      })
+      .join('')})$`
+  );
+
 const createConfigItem = (
   screen: string,
   routeNames: string[],
@@ -702,28 +727,6 @@ const createConfigItem = (
       ...getPatternParts(path).map((part) => ({ ...part, screen: pathScreen }))
     );
   }
-
-  const regex = parts.length
-    ? new RegExp(
-        `^(${parts
-          .map((it, i) => {
-            if (it.param) {
-              const reg = it.regex
-                ? `(?=[^/]+(?<rest_${i}>\\/[\\s\\S]*)$)(?:${it.regex})(?=\\k<rest_${i}>$)|(?=[^/]*%[0-9A-F]{2})[^/]+`
-                : '[^/]+';
-
-              return `(((?<param_${i}>${reg})\\/)${it.optional ? '?' : ''})`;
-            }
-
-            if (it.segment === '*') {
-              return `.*\\/`;
-            }
-
-            return `${getStaticSegmentPattern(it.segment)}\\/`;
-          })
-          .join('')})$`
-      )
-    : undefined;
 
   const segments = parts.map((it) => it.segment);
   const params: RouteConfig['params'] = [];
@@ -748,7 +751,6 @@ const createConfigItem = (
 
   return {
     screen,
-    regex,
     segments,
     parts,
     params,

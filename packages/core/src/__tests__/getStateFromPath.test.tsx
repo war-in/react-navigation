@@ -1,4 +1,4 @@
-import { expect, test } from '@jest/globals';
+import { expect, jest, test } from '@jest/globals';
 import type { InitialState } from '@react-navigation/routers';
 import { produce } from 'immer';
 
@@ -3998,4 +3998,24 @@ test('parses array and null query params without parse config', () => {
       },
     ],
   });
+});
+
+test('only creates the regex of configs that can match the path', () => {
+  const screens = Object.fromEntries(
+    Array.from({ length: 100 }, (_, i) => [`Page${i}`, `users/:id/page-${i}`])
+  );
+
+  const spy = jest.spyOn(globalThis, 'RegExp');
+
+  try {
+    expect(getStateFromPath<object>('/users/1/page-99', { screens })).toEqual({
+      routes: [
+        { name: 'Page99', params: { id: '1' }, path: '/users/1/page-99' },
+      ],
+    });
+
+    expect(spy).toHaveBeenCalledTimes(1);
+  } finally {
+    spy.mockRestore();
+  }
 });
